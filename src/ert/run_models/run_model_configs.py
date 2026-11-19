@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import dataclasses
 from collections import defaultdict
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Self, override
 
-from pydantic import ConfigDict, Field, NonNegativeInt, model_validator
+from pydantic import ConfigDict, Field, NonNegativeInt, TypeAdapter, model_validator
 
 from ert.base_model_context import BaseModelWithContextSupport, init_context_var
 from ert.config import (
@@ -173,7 +172,9 @@ class UpdateRunModelConfig(RunModelConfig):
         return {
             "target_ensemble": self.target_ensemble,
             "analysis_settings": self.analysis_settings.model_dump(mode="json"),
-            "update_settings": dataclasses.asdict(self.update_settings),
+            "update_settings": TypeAdapter(ObservationSettings).dump_python(
+                self.update_settings, mode="json"
+            ),
         }
 
 

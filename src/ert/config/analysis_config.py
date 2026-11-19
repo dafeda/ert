@@ -42,6 +42,10 @@ class ObservationSettings:
     auto_scale_observations: list[ObservationGroups] | None = Field(
         default_factory=list
     )
+    # Record the effective cap in stored experiment settings.
+    auto_scale_variance_cap: float | None = Field(
+        default=None, ge=1.0, allow_inf_nan=False, exclude_if=lambda cap: cap is None
+    )
 
 
 @dataclasses.dataclass

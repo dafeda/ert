@@ -400,6 +400,7 @@ def update_runmodels(draw):
                 ),
             ),
             auto_scale_observations=[["*"]],
+            auto_scale_variance_cap=draw(st.sampled_from([None, 24.81])),
         ),
     }
 

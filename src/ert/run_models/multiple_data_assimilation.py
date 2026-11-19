@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from dataclasses import replace
+from typing import Any, Final
 from uuid import UUID
 
+import numpy as np
 from pydantic import PrivateAttr
 
 from _ert.rangestring import mask_to_rangestring
+from ert.analysis._update_commons import _expand_wildcards
 from ert.config import (
     ConfigValidationError,
     PostExperimentFixtures,
@@ -34,6 +37,15 @@ from .run_model import ErtRunError
 
 logger = logging.getLogger(__name__)
 
+_DROGON_SEISMIC_KEYS: Final = frozenset({"AMP_2020_2018_BASE", "AMP_2020_2018_TOP"})
+
+# The cap is the largest eigenvalue of an error-correlation bound on the
+# public Drogon seismic layout, rounded up to two decimal places. Within
+# each horizon the bound is exp(-d / 300), with horizontal distance d in metres.
+# The calculation assumes independent errors between Base and Top Volantis
+# and correct prescribed marginal error variances.
+_DROGON_VARIANCE_CAP: Final = 24.81
+
 
 class MultipleDataAssimilation(
     UpdateRunModel, InitialEnsembleRunModel, MultipleDataAssimilationConfig
@@ -49,6 +61,7 @@ class MultipleDataAssimilation(
         self._parsed_weights = self.parse_weights(self.analysis_settings.weights)
         start_iteration = 0
         total_iterations = len(self._parsed_weights) + 1
+        prior_ensemble = None
         if self.prior_ensemble_id:
             prior_ensemble = self._storage.get_ensemble(self.prior_ensemble_id)
             prior_active_mask = prior_ensemble.get_realization_mask_with_responses()
@@ -77,6 +90,31 @@ class MultipleDataAssimilation(
 
         self._start_iteration = start_iteration
         self._total_iterations = total_iterations
+        self._set_drogon_variance_cap(prior_ensemble)
+
+    def _set_drogon_variance_cap(self, prior_ensemble: Ensemble | None) -> None:
+        """Set the Drogon cap before logging and storing the update settings."""
+        settings = self.update_settings
+        groups = settings.auto_scale_observations or []
+        if len(groups) != 1:
+            return
+
+        observation_keys = (
+            prior_ensemble.experiment.observation_keys
+            if prior_ensemble is not None
+            else [observation.name for observation in self.observations or []]
+        )
+        scaled_keys = _expand_wildcards(
+            np.asarray(observation_keys, dtype=str), groups[0]
+        )
+        if set(scaled_keys) == _DROGON_SEISMIC_KEYS:
+            self.update_settings = replace(
+                settings, auto_scale_variance_cap=_DROGON_VARIANCE_CAP
+            )
+            logger.info(
+                "Using the fixed Drogon Auto Scaling variance cap of %g",
+                _DROGON_VARIANCE_CAP,
+            )
 
     @staticmethod
     def experiment_name_for_prior(prior_ensemble_name: str) -> str:

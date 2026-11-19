@@ -493,6 +493,12 @@ def test_misfit_configuration(config, expected):
             pytest.raises(ConfigValidationError, match="Unknown variable"),
         ),
         (
+            [["OBSERVATIONS", "AUTO_SCALE_VARIANCE_CAP", "24.81"]],
+            pytest.raises(
+                ConfigValidationError, match="Unknown variable: AUTO_SCALE_VARIANCE_CAP"
+            ),
+        ),
+        (
             [["NOT_A_THING", "AUTO_SCALE", "OBS_*"]],
             pytest.raises(ConfigValidationError, match="ANALYSIS_SET_VAR NOT_A_THING"),
         ),

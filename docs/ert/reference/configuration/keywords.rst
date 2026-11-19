@@ -1935,6 +1935,44 @@ by commas:
 This will find correlations across observations matching either ``OBS_1*`` or ``OBS_2*`` and
 scale them together as one group.
 
+This experimental branch replaces PCA-based Auto Scaling with participation-ratio
+Auto Scaling whenever the existing keyword is enabled. The maximum cluster count
+is the ceiling of the global Pearson response-correlation participation rank.
+Clustering uses direct absolute Spearman distance and average linkage. Within each
+cluster, the observation-error standard-deviation multiplier is the square root of
+the cluster size divided by its unrounded Pearson participation rank.
+
+Clusters and factors are recomputed from the current active responses before
+every update. Auto Scaling multiplies the existing ES-MDA error scaling. Input
+groups with at most two observations retain unit factors. Update tables report
+fractional effective ranks, and logs include the global rank, requested and
+actual cluster counts, and raw factor summaries.
+
+For Drogon ES-MDA, configure one Auto Scaling group for the two Volantis
+amplitude sets.
+
+.. code-block:: text
+
+    ANALYSIS_SET_VAR OBSERVATIONS AUTO_SCALE AMP*
+
+When the single group selects exactly ``AMP_2020_2018_BASE`` and
+``AMP_2020_2018_TOP``, this branch applies a fixed variance cap of 24.81 at each
+ES-MDA update. The corresponding standard-deviation multiplier is limited to
+the square root of the cap before multiplying the separate ES-MDA multiplier.
+Update reports show the cap, the number of observations clipped, and the
+applied multipliers.
+
+The illustrative cap of 24.81 is the rounded-up largest eigenvalue of an
+exponential error-correlation bound over the full public Drogon layout. It uses
+a decay length of 300 m within each horizon and assumes independent errors
+between Top and Base Volantis.
+
+For a reservoir pilot, keep observation groups and prescribed errors identical
+to the production baseline. Inspect the first update before completing the run,
+and compare forecast behavior and residuals using the original errors rather
+than judging the result only by the inflated-error misfit. Use a separate
+environment for this branch and retain the cluster's required site plugins.
+
 .. _enkf_truncation:
 
 ENKF_TRUNCATION

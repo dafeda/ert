@@ -120,15 +120,22 @@ def _auto_scale_observations(
     obs_mask: npt.NDArray[np.bool_],
     active_realizations: list[str],
     progress_callback: Callable[[AnalysisEvent], None],
+    *,
+    variance_cap: float | None = None,
 ) -> tuple[npt.NDArray[np.float64], pl.DataFrame] | tuple[None, None]:
-    """
-    Performs 'Auto Scaling' to mitigate issues with correlated observations,
-    and saves computed scaling factors across input groups to ERT storage.
+    """Apply Auto Scaling and report the factors used in each group.
+
+    A variance cap limits the combined Auto Scaling across groups. The
+    resulting standard-deviation multipliers compound with ES-MDA scaling.
     """
     scaling_factors_dfs = []
-
     scaling_factors_updated = (
         observations_and_responses[_OutlierColumns.obs_scaling].to_numpy().copy()
+    )
+    remaining_multipliers = (
+        np.full(len(obs_mask), np.sqrt(variance_cap))
+        if variance_cap is not None
+        else None
     )
 
     obs_keys = observations_and_responses["observation_key"].to_numpy().astype(str)
@@ -143,10 +150,21 @@ def _auto_scale_observations(
         logger.info(f"Scaling observation group: {group}")
 
         data_for_obs = observations_and_responses.filter(obs_group_mask)
-        scaling_factors, clusters, nr_components = misfit_preprocessor.main(
+        scaling_factors, clusters, effective_ranks = misfit_preprocessor.main(
             data_for_obs.select(active_realizations).to_numpy(),
             data_for_obs.select(_OutlierColumns.scaled_std).to_numpy(),
         )
+
+        report_extra = {"Method": "Participation-ratio Auto Scaling"}
+        if remaining_multipliers is not None:
+            remaining_for_group = remaining_multipliers[obs_group_mask]
+            clipped_count = np.count_nonzero(scaling_factors > remaining_for_group)
+            scaling_factors = np.minimum(scaling_factors, remaining_for_group)
+            remaining_multipliers[obs_group_mask] = (
+                remaining_for_group / scaling_factors
+            )
+            report_extra["Variance cap"] = str(variance_cap)
+            report_extra["Clipped observations"] = str(clipped_count)
 
         scaling_factors_updated[obs_group_mask] *= scaling_factors
 
@@ -169,7 +187,7 @@ def _auto_scale_observations(
                         "Observation",
                         "Index",
                         "Cluster",
-                        "Nr components",
+                        "Effective rank",
                         "Scaling factor",
                     ],
                     data=np.array(
@@ -177,10 +195,12 @@ def _auto_scale_observations(
                             data_for_obs["observation_key"].to_numpy(),
                             data_for_obs["index"],
                             clusters,
-                            nr_components.astype(int),
+                            effective_ranks,
                             scaling_factors,
-                        )
+                        ),
+                        dtype=object,
                     ).T,  # type: ignore
+                    extra=report_extra,
                 ),
             )
         )
@@ -206,6 +226,8 @@ def _preprocess_observations_and_responses(
     outlier_settings: OutlierSettings | None = None,
     auto_scale_observations: list[ObservationGroups] | None = None,
     progress_callback: Callable[[AnalysisEvent], None] | None = None,
+    *,
+    auto_scale_variance_cap: float | None = None,
 ) -> pl.DataFrame:
     observations_and_responses = prior_ensemble.get_observations_and_responses(
         selected_observations,
@@ -239,6 +261,7 @@ def _preprocess_observations_and_responses(
             obs_mask,
             realization_responses,
             progress_callback,
+            variance_cap=auto_scale_variance_cap,
         )
 
         if updated_std_scales is not None and scaling_factors_df is not None:

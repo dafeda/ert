@@ -137,6 +137,7 @@ def perform_ensemble_update(
         posterior_ensemble=target_ensemble,
         outlier_settings=observation_settings.outlier_settings,
         auto_scale_observations=observation_settings.auto_scale_observations,
+        auto_scale_variance_cap=observation_settings.auto_scale_variance_cap,
         iens_active_index=iens_active_index,
         global_std_scaling=global_scaling,
         selected_observations=observations,
